@@ -11,6 +11,9 @@ from langchain.chains.combine_documents import create_stuff_documents_chain
 from dotenv import load_dotenv
 import os
 import config
+from readability import Readability
+import language_tool_python
+import spacy
 
 # Load environment variables from .env file
 load_dotenv()
@@ -20,14 +23,15 @@ def get_llm(model_name, api_key):
     return ChatGroq(model_name=model_name, temperature=0.4, api_key=api_key)
 
 def create_retriever(pdf_path):
-    """Creates and returns a retriever from a PDF document."""
+    """Creates and returns a retriever and the full text from a PDF document."""
     loader = PyPDFLoader(pdf_path)
     docs = loader.load()
+    full_text = " ".join(doc.page_content for doc in docs)
     splitter = RecursiveCharacterTextSplitter(chunk_size=config.CHUNK_SIZE, chunk_overlap=config.CHUNK_OVERLAP)
     split_docs = splitter.split_documents(docs)
     embeddings = OllamaEmbeddings(model=config.EMBEDDING_MODEL)
     vector_store = FAISS.from_documents(split_docs, embeddings)
-    return vector_store.as_retriever()
+    return vector_store.as_retriever(), full_text
 
 def generate_questions(llm, retriever, topic):
     """Generates critical thinking questions using a specified LLM."""
@@ -138,6 +142,39 @@ def extract_questions_only(answer):
 
     return '\n\n'.join([f"**Question {i+1}:** {q}" for i, q in enumerate(all_questions[:3])])
 
+def get_objective_metrics(questions_str, context, lang_tool, nlp):
+    """
+    Calculates objective metrics for a string of questions.
+    """
+    questions = [q.strip() for q in questions_str.split('\n\n') if q.strip()]
+    metrics = []
+
+    for q in questions:
+        # Readability
+        r = Readability(q)
+        flesch_ease = r.flesch_kincaid().ease
+        flesch_grade = r.flesch_kincaid().grade_level
+
+        # Grammar
+        matches = lang_tool.check(q)
+        grammar_errors = len(matches)
+
+        # Similarity
+        doc1 = nlp(q)
+        doc2 = nlp(context)
+        similarity = doc1.similarity(doc2)
+
+        metrics.append({
+            "question": q,
+            "readability": {
+                "flesch_reading_ease": flesch_ease,
+                "flesch_kincaid_grade": flesch_grade,
+            },
+            "grammar_errors": grammar_errors,
+            "similarity_to_context": similarity,
+        })
+    return metrics
+
 def clean_evaluation_response(answer):
     """Cleans the evaluation response."""
     answer = re.sub(r'<think>.*?</think>', '', answer, flags=re.DOTALL)
@@ -162,9 +199,13 @@ def main():
 
     # --- Workflow ---
     print(f"1. Creating retriever for PDF: {args.pdf_path}...")
-    retriever = create_retriever(args.pdf_path)
+    retriever, full_text = create_retriever(args.pdf_path)
 
-    print("\n2. Generating questions from different models...")
+    print("\n2. Initializing evaluation tools...")
+    lang_tool = language_tool_python.LanguageTool('en-US')
+    nlp = spacy.load('en_core_web_md')
+
+    print("\n3. Generating questions from different models...")
     all_generated_questions = {}
     for model_name in config.GENERATOR_MODELS:
         print(f"   - Using model: {model_name}")
@@ -175,12 +216,25 @@ def main():
         print(generated_questions)
         print("-" * 40)
 
-    print("\n3. Evaluating generated questions...")
+    print("\n4. Evaluating generated questions...")
     evaluator_llm = get_llm(config.EVALUATOR_MODEL, GROQ_API_KEY)
     for model_name, questions in all_generated_questions.items():
         print(f"--- Evaluating questions from {model_name} (using {config.EVALUATOR_MODEL}) ---")
+
+        # Qualitative evaluation
         evaluation = evaluate_questions(evaluator_llm, retriever, questions)
         print(evaluation)
+
+        # Objective metrics
+        print("\n--- Objective Metrics ---")
+        metrics = get_objective_metrics(questions, full_text, lang_tool, nlp)
+        for metric in metrics:
+            print(f"\nQuestion: {metric['question']}")
+            print(f"  - Readability (Flesch Reading Ease): {metric['readability']['flesch_reading_ease']:.2f}")
+            print(f"  - Readability (Flesch-Kincaid Grade): {metric['readability']['flesch_kincaid_grade']:.2f}")
+            print(f"  - Grammar Errors: {metric['grammar_errors']}")
+            print(f"  - Similarity to Context: {metric['similarity_to_context']:.2f}")
+
         print("=" * 50)
 
 if __name__ == "__main__":

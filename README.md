@@ -4,7 +4,7 @@ A Python-based system that uses multiple Large Language Models (LLMs) to generat
 
 ## 🎯 Overview
 
-This system analyzes PDF documents and generates critical thinking questions based on specific topics. It then evaluates the quality of these questions using multiple LLMs to provide comprehensive assessments of their effectiveness in testing critical thinking abilities.
+This system analyzes PDF documents and generates critical thinking questions based on specific topics. It then evaluates the quality of these questions using both a qualitative assessment from an LLM and a suite of objective metrics from Python libraries.
 
 ## 🏗️ Architecture
 
@@ -12,14 +12,15 @@ The system follows a multi-stage pipeline:
 
 1.  **Document Processing**: Loads and chunks PDF documents.
 2.  **Vector Storage**: Creates embeddings and stores them in FAISS.
-3.  **Question Generation**: Three different LLMs generate questions.
-4.  **Question Evaluation**: A dedicated LLM evaluates all generated questions.
+3.  **Question Generation**: Multiple LLMs generate questions.
+4.  **Question Evaluation**: A dedicated LLM provides a qualitative evaluation, which is augmented by objective metrics for readability, grammar, and similarity.
 5.  **Output Processing**: Cleans and formats the results.
 
 ## 🔧 Features
 
+-   **Hybrid Evaluation**: Combines qualitative LLM-based evaluation with quantitative, objective metrics.
+-   **Objective Metrics**: Calculates readability (Flesch Reading Ease, Flesch-Kincaid Grade), grammar errors, and cosine similarity to the source text.
 -   **Multi-Model Question Generation**: Uses multiple LLMs for diverse question perspectives.
--   **Cross-Model Evaluation**: A single, powerful model evaluates questions from all generators for consistency.
 -   **RAG Implementation**: Retrieves relevant context from PDF documents.
 -   **External Configuration**: Easily configure models, chunking, and other parameters in a separate `config.py` file.
 -   **Secure API Key Management**: Uses a `.env` file to keep your API keys secure.
@@ -30,19 +31,25 @@ The system follows a multi-stage pipeline:
 ### Dependencies
 
 ```
-langchain-community
 langchain
-langchain-ollama
 langchain-groq
-faiss-cpu
+FAISS-cpu
 pypdf
+langchain-community
+langchain-core
+ollama
+langchain-ollama
 python-dotenv
+py-readability-metrics
+language-tool-python
+spacy
 ```
 
 ### Installation
 
 ```bash
 pip install -r requirements.txt
+python -m spacy download en_core_web_md
 ```
 
 ### External Requirements
@@ -84,20 +91,35 @@ python ct_quest_eva.py "path/to/your/document.pdf" "Your Topic"
 python ct_quest_eva.py "attention-is-all-you-need-Paper.pdf" "attention mechanisms in neural networks"
 ```
 
-The system will then:
-1.  Process the PDF and create a retriever.
-2.  Generate questions using each of the specified generator models.
-3.  Evaluate each set of questions using the evaluator model.
-4.  Display the formatted results in the console.
+## 📊 Output Format
 
-## 🎨 Customization
+The script will output the generated questions, followed by a two-part evaluation for each set of questions:
 
-To customize the system, you can:
+### 1. Qualitative Evaluation (from LLM)
+```
+**Question Quality Analysis:**
 
--   **Add New Models**: Modify the `GENERATOR_MODELS` list in `config.py`.
--   **Change the Evaluator**: Update the `EVALUATOR_MODEL` in `config.py`.
--   **Modify Prompts**: Edit the prompt templates directly in the `ct_quest_eva.py` script.
--   **Adjust Document Processing**: Change the `CHUNK_SIZE` and `CHUNK_OVERLAP` in `config.py`.
+**Question 1:** [Restate the question]
+- **Quality Rating:** [Excellent/Good/Fair/Poor]
+- **Reasoning:** [Brief explanation]
+
+...
+
+**CRITICAL THINKING EFFECTIVENESS SCORE: [X/10]**
+```
+
+### 2. Objective Metrics
+```
+--- Objective Metrics ---
+
+Question: **Question 1:** [Your question here]
+  - Readability (Flesch Reading Ease): [score]
+  - Readability (Flesch-Kincaid Grade): [score]
+  - Grammar Errors: [count]
+  - Similarity to Context: [score]
+
+...
+```
 
 ## 📁 File Structure
 
@@ -109,12 +131,3 @@ project/
 ├── .env.example                # Example environment file
 └── README.md                   # This file
 ```
-
-## 🔮 Future Enhancements
-
--   Web interface for easier interaction.
--   Support for multiple document types.
--   Question difficulty scaling.
--   Student response evaluation.
--   Performance analytics dashboard.
--   Custom evaluation criteria.
